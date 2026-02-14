@@ -1,159 +1,200 @@
-// Configuração da API
-const API_URL = 'http://localhost:3000/api/users';
-
-// Elementos do DOM
+const API_URL = 'http://localhost:3001/api/users';
 const userForm = document.getElementById('userForm');
 const usersList = document.getElementById('usersList');
 const formMessage = document.getElementById('formMessage');
 const usersMessage = document.getElementById('usersMessage');
+const userIdField = document.getElementById('userId');
+const submitBtn = document.getElementById('submitBtn');
 
-/**
- * Exibe uma mensagem na tela
- * @param {HTMLElement} element - Elemento onde a mensagem será exibida
- * @param {string} message - Texto da mensagem
- * @param {string} type - Tipo da mensagem ('success' ou 'error')
- */
 function showMessage(element, message, type) {
     element.innerHTML = `<div class="message ${type}">${message}</div>`;
-    
-    // Remove a mensagem após 5 segundos
-    setTimeout(() => {
-        element.innerHTML = '';
-    }, 5000);
+    setTimeout(() => element.innerHTML = '', 5000);
 }
 
-/**
- * Limpa o formulário
- */
 function clearForm() {
     userForm.reset();
+    userIdField.value = '';
+    submitBtn.textContent = 'Cadastrar Usuário';
+    document.querySelectorAll('#userForm input').forEach(input => input.classList.remove('valid', 'invalid'));
 }
 
-/**
- * Captura o envio do formulário e envia os dados via POST
- */
-userForm.addEventListener('submit', async (event) => {
-    event.preventDefault(); // Previne o comportamento padrão do formulário
-    
-    // Captura os dados do formulário
-    const formData = {
-        name: document.getElementById('name').value.trim(),
-        email: document.getElementById('email').value.trim(),
-        age: parseInt(document.getElementById('age').value)
-    };
-    
-    try {
-        // Envia os dados via fetch com método POST
-        const response = await fetch(API_URL, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify(formData)
-        });
-        
-        const data = await response.json();
-        
-        if (response.ok) {
-            showMessage(formMessage, `✅ ${data.message || 'Usuário cadastrado com sucesso!'}`, 'success');
-            clearForm();
-            // Atualiza a lista de usuários
-            loadUsers();
-        } else {
-            showMessage(formMessage, `❌ ${data.message || 'Erro ao cadastrar usuário'}`, 'error');
+function validateField(input) {
+    if (!input.value.trim() && input.required) {
+        input.classList.add('invalid');
+        input.classList.remove('valid');
+        return false;
+    }
+    if (input.type === 'email') {
+        const re = /\S+@\S+\.\S+/;
+        if (!re.test(input.value.trim())) {
+            input.classList.add('invalid');
+            input.classList.remove('valid');
+            return false;
         }
-    } catch (error) {
-        console.error('Erro ao enviar formulário:', error);
-        showMessage(formMessage, '❌ Erro ao conectar com o servidor. Verifique se a API está rodando.', 'error');
+    }
+    input.classList.add('valid');
+    input.classList.remove('invalid');
+    return true;
+}
+
+document.querySelectorAll('#userForm input').forEach(input =>
+    input.addEventListener('input', () => validateField(input))
+);
+
+// Submissão do formulário
+userForm.addEventListener('submit', async e => {
+    e.preventDefault();
+    let valid = true;
+    document.querySelectorAll('#userForm input').forEach(input => {
+        if (!validateField(input)) valid = false;
+    });
+    if (!valid) {
+        showMessage(formMessage, '❌ Preencha todos os campos corretamente.', 'error');
+        return;
+    }
+
+    const id = userIdField.value;
+    const name = document.getElementById('name').value.trim();
+    const email = document.getElementById('email').value.trim();
+    const password = document.getElementById('password').value;
+    const confirmPassword = document.getElementById('confirmPassword').value;
+
+    if (password || !id) {
+        if (password !== confirmPassword) {
+            showMessage(formMessage, '❌ Senha e confirmação não coincidem.', 'error');
+            document.getElementById('password').classList.add('invalid');
+            document.getElementById('confirmPassword').classList.add('invalid');
+            return;
+        }
+    }
+
+    const payload = { name, email };
+    if (password) payload.password = password;
+
+    try {
+        const response = await fetch(id ? `${API_URL}/${id}` : API_URL, {
+            method: id ? 'PUT' : 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        });
+        const data = await response.json();
+        if (response.ok) {
+            showMessage(formMessage, `✅ ${data.message || (id ? 'Usuário atualizado!' : 'Usuário cadastrado!')}`, 'success');
+            if (id) updateUserDOM(data.user || { id, ...payload });
+            else addUserDOM(data.user || { id: Date.now(), ...payload });
+            clearForm();
+        } else {
+            showMessage(formMessage, `❌ ${data.message || 'Erro ao salvar usuário'}`, 'error');
+        }
+    } catch (err) {
+        console.error(err);
+        showMessage(formMessage, '❌ Erro ao conectar com o servidor.', 'error');
     }
 });
 
-/**
- * Carrega e exibe a lista de usuários usando fetch com método GET
- */
+// Carregar usuários
 async function loadUsers() {
     try {
-        // Exibe estado de carregamento
-        usersList.innerHTML = `
-            <div class="loading">
-                <div class="spinner"></div>
-                <span>Carregando usuários...</span>
-            </div>
-        `;
-        
-        // Busca os usuários via fetch com método GET
-        const response = await fetch(API_URL, {
-            method: 'GET',
-            headers: {
-                'Content-Type': 'application/json'
-            }
-        });
-        
+        usersList.innerHTML = `<div class="loading">Carregando usuários...</div>`;
+        const response = await fetch(API_URL);
         const data = await response.json();
-        
-        if (response.ok) {
-            // Verifica se há usuários
-            if (data.data && data.data.length > 0) {
-                displayUsers(data.data);
-                showMessage(usersMessage, `✅ ${data.count} usuário(s) encontrado(s)`, 'success');
-            } else {
-                usersList.innerHTML = `
-                    <div class="empty-state">
-                        <div class="empty-state-icon">👥</div>
-                        <div class="empty-state-title">Nenhum usuário cadastrado</div>
-                        <p class="empty-state-description">Comece adicionando um novo usuário usando o formulário acima</p>
-                    </div>
-                `;
-            }
+
+        if (response.ok && data.data && data.data.length > 0) {
+            // limpa a lista antes de adicionar os cards
+            usersList.innerHTML = '';
+            data.data.forEach(addUserDOM);
+            showMessage(usersMessage, `✅ ${data.count} usuário(s) encontrado(s)`, 'success');
         } else {
+            // se não houver usuários, mostra apenas o estado vazio
             usersList.innerHTML = `
                 <div class="empty-state">
-                    <div class="empty-state-icon">⚠️</div>
-                    <div class="empty-state-title">Erro ao carregar usuários</div>
-                    <p class="empty-state-description">${data.message || 'Tente novamente mais tarde'}</p>
+                    <div class="empty-state-title">Nenhum usuário cadastrado</div>
                 </div>
             `;
-            showMessage(usersMessage, `❌ ${data.message || 'Erro ao carregar usuários'}`, 'error');
         }
-    } catch (error) {
-        console.error('Erro ao carregar usuários:', error);
+    } catch (err) {
+        console.error(err);
         usersList.innerHTML = `
             <div class="empty-state">
-                <div class="empty-state-icon">🔌</div>
                 <div class="empty-state-title">Erro de conexão</div>
-                <p class="empty-state-description">Verifique se a API está rodando em http://localhost:3000</p>
             </div>
         `;
-        showMessage(usersMessage, '❌ Erro ao conectar com o servidor. Verifique se a API está rodando.', 'error');
+        showMessage(usersMessage, '❌ Erro ao conectar com o servidor.', 'error');
     }
 }
 
-/**
- * Renderiza a lista de usuários na tela
- * @param {Array} users - Array de usuários
- */
-function displayUsers(users) {
-    usersList.innerHTML = users.map(user => `
-        <div class="user-item">
-            <div class="user-header">
-                <h3>${user.name}</h3>
-                <span class="user-badge">ID: ${user.id}</span>
-            </div>
-            <div class="user-details">
-                <div class="user-detail">
-                    <span class="user-detail-label">Email:</span>
-                    <span>${user.email}</span>
-                </div>
-                <div class="user-detail">
-                    <span class="user-detail-label">Idade:</span>
-                    <span>${user.age} anos</span>
-                </div>
-            </div>
+
+// Criar card do usuário
+function addUserDOM(u) {
+    const div = document.createElement('div');
+    div.className = 'user-item';
+    div.id = `user-${String(u.id)}`;
+    div.innerHTML = `
+        <div class="user-header"><h3>${u.name}</h3><span class="user-badge">ID: ${u.id}</span></div>
+        <div class="user-details"><div>Email: ${u.email}</div></div>
+        <div class="user-actions">
+            <button class="edit-btn" data-id="${u.id}">Editar</button>
+            <button class="delete-btn" data-id="${u.id}">Excluir</button>
         </div>
-    `).join('');
+    `;
+    usersList.appendChild(div);
 }
 
-// Carrega os usuários quando a página é carregada
-document.addEventListener('DOMContentLoaded', () => {
-    loadUsers();
+// Atualizar card
+function updateUserDOM(u) {
+    const div = document.getElementById(`user-${String(u.id)}`);
+    if (div) {
+        div.querySelector('.user-header h3').textContent = u.name;
+        div.querySelector('.user-details div').textContent = `Email: ${u.email}`;
+    }
+}
+
+// Delegação de eventos (editar/excluir)
+usersList.addEventListener('click', async e => {
+    const id = e.target.dataset.id;
+    if (!id) return;
+
+    if (e.target.classList.contains('edit-btn')) {
+        // Editar via backend
+        try {
+            const response = await fetch(`${API_URL}/${id}`);
+            const data = await response.json();
+            if (response.ok) {
+                const u = data.data;
+                userIdField.value = u.id;
+                document.getElementById('name').value = u.name;
+                document.getElementById('email').value = u.email;
+                document.getElementById('password').value = '';
+                document.getElementById('confirmPassword').value = '';
+                submitBtn.textContent = 'Atualizar Usuário';
+            } else {
+                showMessage(formMessage, `❌ ${data.message || 'Erro ao buscar usuário'}`, 'error');
+            }
+        } catch (err) {
+            console.error(err);
+            showMessage(formMessage, '❌ Erro ao conectar com o servidor.', 'error');
+        }
+    } else if (e.target.classList.contains('delete-btn')) {
+        // Excluir
+        if (!confirm('Deseja realmente excluir este usuário?')) return;
+        try {
+            const response = await fetch(`${API_URL}/${id}`, { method: 'DELETE' });
+            let data = {};
+            if (response.status !== 204) {
+                data = await response.json();
+            }
+            if (response.ok) {
+                showMessage(formMessage, data.message || '✅ Usuário excluído com sucesso!', 'success');
+                const div = document.getElementById(`user-${String(id)}`);
+                if (div) div.remove();
+            } else {
+                showMessage(formMessage, `❌ ${data.message || 'Erro ao excluir usuário'}`, 'error');
+            }
+        } catch (err) {
+            console.error(err);
+            showMessage(formMessage, '❌ Erro ao conectar com o servidor.', 'error');
+        }
+    }
 });
+
+document.addEventListener('DOMContentLoaded', loadUsers);
